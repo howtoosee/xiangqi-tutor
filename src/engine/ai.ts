@@ -1,7 +1,7 @@
 import { Board, COLS, Difficulty, Move, PieceType, ROWS, Side } from './types';
-import { applyMove, getAllLegalMoves, isInCheck, oppositeSide } from './xiangqi';
+import { applyMove, getAllLegalMoves, isInCheck, oppositeSide, sameMove } from './xiangqi';
 
-const PIECE_VALUES: Record<PieceType, number> = {
+export const PIECE_VALUES: Record<PieceType, number> = {
   K: 10000,
   R: 900,
   C: 450,
@@ -104,7 +104,7 @@ function scoreMoveOrder(board: Board, move: Move): number {
   return score;
 }
 
-const MATE_SCORE = 50000;
+export const MATE_SCORE = 50000;
 
 interface SearchState {
   nodes: number;
@@ -196,4 +196,74 @@ export function chooseBestMove(
   }
 
   return { move: scored[0].move, score: scored[0].score };
+}
+
+export interface MovePositionAnalysis {
+  bestMove: Move | null;
+  bestScore: number;
+  playedScore: number;
+}
+
+/**
+ * Evaluates a position to find the best move and scores the actually played move
+ * on the same search depth so centipawn loss can be accurately computed.
+ */
+export function analyzeMoveInPosition(
+  board: Board,
+  side: Side,
+  playedMove: Move,
+  depth = 2,
+  maxNodes = 3200
+): MovePositionAnalysis {
+  const moves = getAllLegalMoves(board, side);
+  if (moves.length === 0) {
+    return { bestMove: null, bestScore: -MATE_SCORE, playedScore: -MATE_SCORE };
+  }
+
+  moves.sort((a, b) => scoreMoveOrder(board, b) - scoreMoveOrder(board, a));
+
+  const state: SearchState = { nodes: 0, maxNodes };
+  let alpha = -Infinity;
+  const beta = Infinity;
+  let bestMove: Move = moves[0];
+  let bestScore = -Infinity;
+
+  for (const move of moves) {
+    const next = applyMove(board, move);
+    const val = -negamax(next, depth - 1, -beta, -alpha, oppositeSide(side), 1, state);
+    if (val > bestScore) {
+      bestScore = val;
+      bestMove = move;
+    }
+    if (val > alpha) {
+      alpha = val;
+    }
+  }
+
+  let playedScore: number;
+  if (sameMove(playedMove, bestMove)) {
+    playedScore = bestScore;
+  } else {
+    const playedNext = applyMove(board, playedMove);
+    const playedState: SearchState = {
+      nodes: 0,
+      maxNodes: Math.max(1200, Math.floor(maxNodes * 0.6)),
+    };
+    playedScore = -negamax(
+      playedNext,
+      depth - 1,
+      -Infinity,
+      Infinity,
+      oppositeSide(side),
+      1,
+      playedState
+    );
+    // Ensure bestScore is at least playedScore if node budget differed slightly
+    if (playedScore > bestScore) {
+      bestScore = playedScore;
+      bestMove = playedMove;
+    }
+  }
+
+  return { bestMove, bestScore, playedScore };
 }

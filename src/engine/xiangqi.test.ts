@@ -4,6 +4,7 @@ import { MIDDLEGAME_TACTICS } from '../data/middlegame';
 import { OPENING_LESSONS } from '../data/openings';
 import { PUZZLES } from '../data/puzzles';
 import { chooseBestMove, evaluateBoard } from './ai';
+import { explainHintMove, getMaterialBalance, reviewGame, reviewSingleMove } from './review';
 import { INITIAL_FEN } from './types';
 import {
   applyMove,
@@ -157,5 +158,72 @@ describe('Teaching content integrity', () => {
     expect(move).not.toBeNull();
     const after = applyMove(board, move!);
     expect(getGameStatus(after, 'b')).toBe('checkmate');
+  });
+});
+
+describe('Post-game review and move rating engine', () => {
+  it('rates a checkmate delivery as brilliant with zero centipawn loss', () => {
+    const { board } = parseFen(PUZZLES[0].fen);
+    const mateMove = PUZZLES[0].solution[0].playerMove;
+    const notation = formatMoveChinese(board, mateMove);
+    const after = applyMove(board, mateMove);
+
+    const reviewed = reviewSingleMove(
+      { boardBefore: board, boardAfter: after, move: mateMove, notation, side: 'r' },
+      1
+    );
+
+    expect(reviewed.rating).toBe('brilliant');
+    expect(reviewed.cpLoss).toBe(0);
+    expect(reviewed.comment).toContain('绝杀');
+  });
+
+  it('flags missing a mate in 1 as a blunder and recommends the mating move', () => {
+    const { board } = parseFen(PUZZLES[0].fen);
+    const mateMove = PUZZLES[0].solution[0].playerMove;
+    const nonMateMove = getAllLegalMoves(board, 'r').find((m) => !sameMove(m, mateMove))!;
+    const notation = formatMoveChinese(board, nonMateMove);
+    const after = applyMove(board, nonMateMove);
+
+    const reviewed = reviewSingleMove(
+      { boardBefore: board, boardAfter: after, move: nonMateMove, notation, side: 'r' },
+      1
+    );
+
+    expect(reviewed.rating).toBe('blunder');
+    expect(reviewed.bestNotation).toBe(formatMoveChinese(board, mateMove));
+    expect(reviewed.comment).toContain('错失绝杀');
+  });
+
+  it('produces accuracy, rating counts, and recommendations for a multi-move game', () => {
+    let { board, turn } = parseFen(INITIAL_FEN);
+    const history = [];
+    // Play first 4 plies of the first opening
+    for (const step of OPENING_LESSONS[0].steps.slice(0, 4)) {
+      const notation = formatMoveChinese(board, step.move);
+      const boardAfter = applyMove(board, step.move);
+      history.push({ boardBefore: board, boardAfter, move: step.move, notation, side: turn });
+      board = boardAfter;
+      turn = oppositeSide(turn);
+    }
+
+    const summary = reviewGame(history, 'r');
+    expect(summary.moves.length).toBe(4);
+    expect(summary.playerAccuracy).toBeGreaterThanOrEqual(0);
+    expect(summary.playerAccuracy).toBeLessThanOrEqual(100);
+    expect(summary.aiAccuracy).toBeGreaterThanOrEqual(0);
+    expect(summary.aiAccuracy).toBeLessThanOrEqual(100);
+    const totalCounted = Object.values(summary.playerCounts).reduce((a, b) => a + b, 0);
+    expect(totalCounted).toBe(2);
+    expect(summary.recommendations.length).toBeGreaterThan(0);
+  });
+
+  it('explains hint moves and computes material balance accurately', () => {
+    const { board } = parseFen(INITIAL_FEN);
+    expect(getMaterialBalance(board)).toBe(0);
+    const cannonCenter = { from: { row: 7, col: 7 }, to: { row: 7, col: 4 } };
+    const explanation = explainHintMove(board, cannonCenter, 'r');
+    expect(explanation).toContain('炮二平五');
+    expect(explanation).toContain('中炮');
   });
 });

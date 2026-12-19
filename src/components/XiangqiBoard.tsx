@@ -2,6 +2,12 @@ import React from 'react';
 import { Board, COLS, Move, PIECE_LABELS, Pos, ROWS } from '../engine/types';
 import { samePos } from '../engine/xiangqi';
 
+export interface BoardMoveBadge {
+  pos: Pos;
+  symbol: string;
+  color: string;
+}
+
 interface XiangqiBoardProps {
   board: Board;
   selectedPos: Pos | null;
@@ -9,6 +15,7 @@ interface XiangqiBoardProps {
   lastMove?: Move | null;
   hintMove?: Move | null;
   checkKingPos?: Pos | null;
+  moveBadge?: BoardMoveBadge | null;
   flipped?: boolean;
   showLegalMoves?: boolean;
   interactive?: boolean;
@@ -87,6 +94,7 @@ export const XiangqiBoard: React.FC<XiangqiBoardProps> = ({
   lastMove,
   hintMove,
   checkKingPos,
+  moveBadge,
   flipped = false,
   showLegalMoves = true,
   interactive = true,
@@ -104,6 +112,7 @@ export const XiangqiBoard: React.FC<XiangqiBoardProps> = ({
 
   const hintFromXY = hintMove ? toXY(hintMove.from, flipped) : null;
   const hintToXY = hintMove ? toXY(hintMove.to, flipped) : null;
+  const badgeXY = moveBadge ? toXY(moveBadge.pos, flipped) : null;
 
   return (
     <div className="board-shell">
@@ -450,6 +459,34 @@ export const XiangqiBoard: React.FC<XiangqiBoardProps> = ({
               </g>
             );
           })
+        )}
+
+        {/* Move rating badge (post-game review) */}
+        {moveBadge && badgeXY && (
+          <g
+            transform={`translate(${badgeXY.x + 19}, ${badgeXY.y - 19})`}
+            style={{ pointerEvents: 'none' }}
+          >
+            <circle
+              cx={0}
+              cy={0}
+              r={13}
+              fill={moveBadge.color}
+              stroke="#fffdf8"
+              strokeWidth={2.2}
+            />
+            <text
+              x={0}
+              y={4.5}
+              textAnchor="middle"
+              fill="#ffffff"
+              fontSize={moveBadge.symbol.length > 1 ? 11.5 : 13}
+              fontWeight={800}
+              fontFamily="system-ui, -apple-system, sans-serif"
+            >
+              {moveBadge.symbol}
+            </text>
+          </g>
         )}
       </svg>
     </div>
